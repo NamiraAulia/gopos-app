@@ -1,6 +1,6 @@
 import { registerPlugin, Capacitor } from '@capacitor/core';
 import { ReceiptData } from './types/receipt';
-import { convertImageToEscPosRaster } from './printer-image-helper';
+import { convertImageToEscPosRaster, convertImageToMonochromeBase64 } from './printer-image-helper';
 
 export interface PrinterDevice {
   vendorId: number;
@@ -10,7 +10,7 @@ export interface PrinterDevice {
 }
 
 export interface PrinterPlugin {
-  printReceipt(options: { text?: string; receiptData?: string; printerType?: string }): Promise<{ success: boolean; message?: string }>;
+  printReceipt(options: { text?: string; receiptData?: string; printerType?: string; logoBase64?: string }): Promise<{ success: boolean; message?: string }>;
   checkPrinterStatus(): Promise<{
     connected: boolean;
     hasPermission: boolean;
@@ -820,7 +820,18 @@ export async function handleReceiptPrint(params: HandlePrintParams): Promise<{ s
       }
       
       const base64Data = uint8ArrayToBase64(bytes);
-      const result = await Printer.printReceipt({ text: plainText, receiptData: base64Data, printerType });
+
+      let logoBase64: string | undefined = undefined;
+      if (logoSrc) {
+        try {
+          const logoWidth = paperSize === "37mm" ? 160 : paperSize === "58mm" ? 256 : 384;
+          logoBase64 = await convertImageToMonochromeBase64(logoSrc, logoWidth);
+        } catch (logoErr) {
+          console.warn("Gagal mengonversi logo ke PNG base64 untuk Android native:", logoErr);
+        }
+      }
+
+      const result = await Printer.printReceipt({ text: plainText, receiptData: base64Data, printerType, logoBase64 });
       return { success: result.success, isNative: true, message: result.message || "Berhasil dicetak secara native" };
     } catch (err: any) {
       console.error("Gagal cetak native Telpo, fallback ke RawBT:", err);
