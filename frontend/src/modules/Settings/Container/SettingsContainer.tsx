@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { isRawBTInstalled, printViaRawBT, Printer, generateEscPosReceiptBytes, generatePclReceiptBytes, getAvailablePrinters, setPreferredPrinterDevice } from "@/lib/printer";
-import { convertImageToEscPosRaster } from "@/lib/printer-image-helper";
+import { convertImageToEscPosRaster, convertImageToMonochromeBase64 } from "@/lib/printer-image-helper";
 import { Capacitor } from "@capacitor/core";
 import { useSettingsStore } from "../Store/useSettingsStore";
 import { SettingsView } from "../Component/SettingsView";
@@ -225,12 +225,14 @@ export default function SettingsContainer() {
     setPrintStatus(null);
 
     let logoBytes: Uint8Array | undefined = undefined;
+    let nativeLogoBase64: string | undefined = undefined;
     if (logoBase64) {
       try {
         addLog("Memproses gambar logo...");
         const logoWidth = paperSize === "58mm" ? 256 : 384;
         logoBytes = await convertImageToEscPosRaster(logoBase64, logoWidth);
-        addLog("Logo berhasil diproses.");
+        nativeLogoBase64 = await convertImageToMonochromeBase64(logoBase64, logoWidth);
+        addLog(`Logo berhasil diproses (b64Len=${nativeLogoBase64.length}).`);
       } catch (err: any) {
         addLog("Gagal memproses logo: " + (err.message || err));
         console.warn("Gagal memproses logo uji cetak:", err);
@@ -291,7 +293,7 @@ export default function SettingsContainer() {
         `${testReceiptData.footerText}\n\n\n`;
 
       addLog("Memanggil Printer.printReceipt via Capacitor...");
-      const res = await Printer.printReceipt({ text: testText, receiptData: base64Data, printerType: printerType });
+      const res = await Printer.printReceipt({ text: testText, receiptData: base64Data, printerType: printerType, logoBase64: nativeLogoBase64 });
       addLog(`Respon printReceipt: success=${res.success}, message=${res.message}`);
 
       setPrintStatus({

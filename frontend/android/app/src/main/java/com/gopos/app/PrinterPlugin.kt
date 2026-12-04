@@ -305,7 +305,9 @@ class PrinterPlugin : Plugin() {
                         }
                     }
 
+                    val logoBase64Len = logoBase64?.length ?: 0
                     var logoBitmap: Bitmap? = null
+                    var decodeError: String? = null
                     if (!logoBase64.isNullOrBlank()) {
                         try {
                             val pureBase64 = if (logoBase64.contains(",")) {
@@ -316,16 +318,18 @@ class PrinterPlugin : Plugin() {
                             val imageBytes = Base64.decode(pureBase64, Base64.DEFAULT)
                             logoBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
                             if (logoBitmap != null) {
-                                Log.d(TAG, "Logo bitmap berhasil di-decode (${logoBitmap.width}x${logoBitmap.height})")
+                                Log.d(TAG, "Logo bitmap berhasil di-decode (${logoBitmap.width}x${logoBitmap.height}, ${logoBitmap.config})")
                             } else {
+                                decodeError = "decodeByteArray=null"
                                 Log.w(TAG, "BitmapFactory.decodeByteArray mengembalikan null untuk logoBase64")
                             }
                         } catch (e: Throwable) {
+                            decodeError = e.message ?: e.javaClass.simpleName
                             Log.w(TAG, "Gagal decode logoBase64, melanjutkan cetak tanpa logo: ${e.message}")
                         }
                     }
 
-                    try {
+                    val logoDebug: String = try {
                         telpoWrapper.printReceipt(textToPrint ?: "", logoBitmap)
                     } finally {
                         try {
@@ -336,7 +340,8 @@ class PrinterPlugin : Plugin() {
 
                     val ret = JSObject()
                     ret.put("success", true)
-                    ret.put("message", "Berhasil mencetak via Telpo Internal Printer!")
+                    ret.put("logoDebug", "b64Len=$logoBase64Len, decodeErr=${decodeError ?: "none"}, $logoDebug")
+                    ret.put("message", "Berhasil mencetak via Telpo! [Logo: b64Len=$logoBase64Len, ${decodeError ?: logoDebug}]")
                     call.resolve(ret)
                     return@Thread
                 }
@@ -574,7 +579,7 @@ class UsbThermalPrinterReflect(private val context: Context) {
         }
     }
 
-    fun printLogo(bitmap: Bitmap): Boolean {
+    fun printLogo(bitmap: Bitmap): String {
         return invokeTelpoPrintLogo(printerClass, printerInstance, bitmap, TAG)
     }
 }
@@ -678,7 +683,7 @@ class ThermalPrinterServiceReflect(private val context: Context) {
         }
     }
 
-    fun printLogo(bitmap: Bitmap): Boolean {
+    fun printLogo(bitmap: Bitmap): String {
         return invokeTelpoPrintLogo(serviceClass, serviceInstance, bitmap, TAG)
     }
 }
@@ -688,55 +693,118 @@ private fun invokeTelpoPrintLogo(
     targetInstance: Any?,
     bitmap: Bitmap,
     tag: String
-): Boolean {
-    if (targetClass == null || targetInstance == null) return false
+): String {
+    if (targetClass == null || targetInstance == null) return "targetNull"
 
+    var discovered = ""
     try {
-        val logoMethods = targetClass.methods.filter { it.name.contains("Logo", ignoreCase = true) }
+        val logoMethods = targetClass.methods.filter {
+            val n = it.name.lowercase()
+            n.contains("logo") || n.contains("bitmap") || n.contains("image") || n.contains("pic")
+        }
         if (logoMethods.isNotEmpty()) {
-            val signatures = logoMethods.joinToString(", ") { m ->
+            discovered = logoMethods.joinToString("; ") { m ->
                 "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})"
             }
-            Log.d(tag, "Method logo terdeteksi pada ${targetClass.simpleName}: $signatures")
+            Log.d(tag, "Method gambar terdeteksi pada ${targetClass.simpleName}: $discovered")
         }
     } catch (_: Throwable) {
     }
 
-    // 1. Coba printLogo(Bitmap) — mengikuti setAlgin() yang sudah diset sebelum pemanggilan
+    val errors = mutableListOf<String>()
+
+    // Siapkan kandidat bitmap: asli + salinan RGB_565 (beberapa SDK Telpo hanya mendukung RGB_565 / non-hardware)
+    val bitmapsToTry = mutableListOf(bitmap)
+    var rgb565Bitmap: Bitmap? = null
     try {
-        val m = targetClass.getMethod("printLogo", Bitmap::class.java)
-        m.invoke(targetInstance, bitmap)
-        Log.d(tag, "printLogo(Bitmap) berhasil dipanggil")
-        return true
-    } catch (_: NoSuchMethodException) {
-    } catch (e: Throwable) {
-        Log.w(tag, "printLogo(Bitmap) gagal: ${e.cause?.message ?: e.message}")
+        rgb565Bitmap = bitmap.copy(Bitmap.Config.RGB_565, false)
+        if (rgb565Bitmap != null) {
+            bitmapsToTry.add(rgb565Bitmap)
+        }
+    } catch (_: Throwable) {
     }
 
-    // 2. Coba printLogo(Bitmap, boolean) — overload standar UsbThermalPrinter Telpo
     try {
-        val m = targetClass.getMethod("printLogo", Bitmap::class.java, Boolean::class.javaPrimitiveType)
-        m.invoke(targetInstance, bitmap, false)
-        Log.d(tag, "printLogo(Bitmap, false) berhasil dipanggil")
-        return true
-    } catch (_: NoSuchMethodException) {
-    } catch (e: Throwable) {
-        Log.w(tag, "printLogo(Bitmap, boolean) gagal: ${e.cause?.message ?: e.message}")
+        for ((bmpIdx, bmp) in bitmapsToTry.withIndex()) {
+            val bmpTag = if (bmpIdx == 0) "${bmp.width}x${bmp.height}" else "RGB565"
+
+            // 1. printLogo(Bitmap, boolean) dengan true (standar UsbThermalPrinter Telpo: true = print/center)
+            try {
+                val m = targetClass.getMethod("printLogo", Bitmap::class.java, Boolean::class.javaPrimitiveType)
+                m.invoke(targetInstance, bmp, true)
+                Log.d(tag, "printLogo($bmpTag, true) berhasil dipanggil")
+                return "OK:printLogo(Bitmap,true)[$bmpTag]"
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Throwable) {
+                val msg = e.cause?.message ?: e.message ?: e.javaClass.simpleName
+                errors.add("printLogo(B,true)[$bmpTag]:$msg")
+                Log.w(tag, "printLogo($bmpTag, true) gagal: $msg")
+            }
+
+            // 2. printLogo(Bitmap)
+            try {
+                val m = targetClass.getMethod("printLogo", Bitmap::class.java)
+                m.invoke(targetInstance, bmp)
+                Log.d(tag, "printLogo($bmpTag) berhasil dipanggil")
+                return "OK:printLogo(Bitmap)[$bmpTag]"
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Throwable) {
+                val msg = e.cause?.message ?: e.message ?: e.javaClass.simpleName
+                errors.add("printLogo(B)[$bmpTag]:$msg")
+                Log.w(tag, "printLogo($bmpTag) gagal: $msg")
+            }
+
+            // 3. printLogo(Bitmap, int) — 1 = ALGIN_MIDDLE
+            try {
+                val m = targetClass.getMethod("printLogo", Bitmap::class.java, Int::class.javaPrimitiveType)
+                m.invoke(targetInstance, bmp, 1)
+                Log.d(tag, "printLogo($bmpTag, 1) berhasil dipanggil")
+                return "OK:printLogo(Bitmap,1)[$bmpTag]"
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Throwable) {
+                val msg = e.cause?.message ?: e.message ?: e.javaClass.simpleName
+                errors.add("printLogo(B,1)[$bmpTag]:$msg")
+                Log.w(tag, "printLogo($bmpTag, 1) gagal: $msg")
+            }
+
+            // 4. printBitmap(Bitmap) / printBitmap(Bitmap, int) / printBitmap(Bitmap, boolean)
+            try {
+                val m = targetClass.getMethod("printBitmap", Bitmap::class.java)
+                m.invoke(targetInstance, bmp)
+                return "OK:printBitmap(Bitmap)[$bmpTag]"
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Throwable) {
+                errors.add("printBitmap(B)[$bmpTag]:${e.cause?.message ?: e.message}")
+            }
+
+            try {
+                val m = targetClass.getMethod("printBitmap", Bitmap::class.java, Int::class.javaPrimitiveType)
+                m.invoke(targetInstance, bmp, 1)
+                return "OK:printBitmap(Bitmap,1)[$bmpTag]"
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Throwable) {
+                errors.add("printBitmap(B,1)[$bmpTag]:${e.cause?.message ?: e.message}")
+            }
+
+            try {
+                val m = targetClass.getMethod("printBitmap", Bitmap::class.java, Boolean::class.javaPrimitiveType)
+                m.invoke(targetInstance, bmp, true)
+                return "OK:printBitmap(Bitmap,true)[$bmpTag]"
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Throwable) {
+                errors.add("printBitmap(B,true)[$bmpTag]:${e.cause?.message ?: e.message}")
+            }
+        }
+    } finally {
+        try {
+            rgb565Bitmap?.recycle()
+        } catch (_: Throwable) {
+        }
     }
 
-    // 3. Coba printLogo(Bitmap, int) — overload ThermalPrinter Telpo (1 = ALGIN_MIDDLE)
-    try {
-        val m = targetClass.getMethod("printLogo", Bitmap::class.java, Int::class.javaPrimitiveType)
-        m.invoke(targetInstance, bitmap, 1)
-        Log.d(tag, "printLogo(Bitmap, 1) berhasil dipanggil")
-        return true
-    } catch (_: NoSuchMethodException) {
-    } catch (e: Throwable) {
-        Log.w(tag, "printLogo(Bitmap, int) gagal: ${e.cause?.message ?: e.message}")
-    }
-
-    Log.w(tag, "Tidak ada overload printLogo yang cocok pada ${targetClass.simpleName}")
-    return false
+    val summary = "NO_MATCH(${targetClass.simpleName}) methods=[$discovered] errs=[${errors.joinToString("|")}]"
+    Log.w(tag, summary)
+    return summary
 }
 
 class TelpoPrinterWrapper(private val context: Context) {
@@ -760,14 +828,15 @@ class TelpoPrinterWrapper(private val context: Context) {
         printReceipt(text, null)
     }
 
-    fun printReceipt(text: String, logoBitmap: Bitmap? = null) {
+    fun printReceipt(text: String, logoBitmap: Bitmap? = null): String {
         if (usbPrinter?.isAvailable() == true) {
             Log.d(TAG, "Printing via UsbThermalPrinter (hasLogo=${logoBitmap != null})...")
             usbPrinter?.reset()
             usbPrinter?.setGray(7)  // Set max contrast to match Ritgrow!
+            var logoRes = "noBitmap"
             if (logoBitmap != null) {
                 usbPrinter?.setAlgin(1) // Center align (1 = ALGIN_MIDDLE) untuk logo
-                usbPrinter?.printLogo(logoBitmap)
+                logoRes = usbPrinter?.printLogo(logoBitmap) ?: "null"
             }
             usbPrinter?.setAlgin(0) // Left align (0) to eliminate left/right spacing issues
             usbPrinter?.setMonoSpace(true) // Enable monospace font for perfect column alignment
@@ -777,13 +846,15 @@ class TelpoPrinterWrapper(private val context: Context) {
             usbPrinter?.printString()
             usbPrinter?.walkPaper(20)
             usbPrinter?.paperCut()
+            return "backend=UsbThermalPrinter, $logoRes"
         } else if (servicePrinter?.isAvailable() == true) {
             Log.d(TAG, "Printing via ThermalPrinterService (hasLogo=${logoBitmap != null})...")
             servicePrinter?.reset()
             servicePrinter?.setGray(7)  // Set max contrast to match Ritgrow!
+            var logoRes = "noBitmap"
             if (logoBitmap != null) {
                 servicePrinter?.setAlgin(1) // Center align (1 = ALGIN_MIDDLE) untuk logo
-                servicePrinter?.printLogo(logoBitmap)
+                logoRes = servicePrinter?.printLogo(logoBitmap) ?: "null"
             }
             servicePrinter?.setAlgin(0) // Left align (0) to eliminate left/right spacing issues
             servicePrinter?.setMonoSpace(true) // Enable monospace font for perfect column alignment
@@ -793,8 +864,10 @@ class TelpoPrinterWrapper(private val context: Context) {
             servicePrinter?.printString()
             servicePrinter?.walkPaper(20)
             servicePrinter?.paperCut()
+            return "backend=ThermalPrinterService, $logoRes"
         } else {
             Log.e(TAG, "Tidak ada printer internal Telpo yang terhubung atau tersedia!")
+            return "backend=NONE"
         }
     }
 }
