@@ -341,7 +341,7 @@ class PrinterPlugin : Plugin() {
                     val ret = JSObject()
                     ret.put("success", true)
                     ret.put("logoDebug", "b64Len=$logoBase64Len, decodeErr=${decodeError ?: "none"}, $logoDebug")
-                    ret.put("message", "Berhasil mencetak via Telpo! [Logo: b64Len=$logoBase64Len, ${decodeError ?: logoDebug}]")
+                    ret.put("message", "Berhasil mencetak via Telpo Internal Printer!")
                     call.resolve(ret)
                     return@Thread
                 }
