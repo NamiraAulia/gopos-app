@@ -1,21 +1,46 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchFinancialOverview, deleteExpenseService } from "@/service/finance.service";
+import {
+  fetchFinancialOverview,
+  fetchFinanceReport,
+  fetchFinancePdfReport,
+  deleteExpenseService,
+} from "@/service/finance.service";
 import { useFinanceStore } from "../Store/useFinanceStore";
 import { FinanceView } from "../Component/FinanceView";
+import { exportFinanceBookkeepingPdf } from "../Helper/financePdfExport";
+import {
+  DEFAULT_PDF_EXPORT_OPTIONS,
+  type PdfExportOptions,
+} from "../DAO/finance.dao";
 import type { ExpenseDTO as Expense } from "@/modules/Cashier/DTO/cashier.dto";
-import { useIsAdmin, useIsHydrated } from "@/store/authStore";
+import { useAuthStore, useIsAdmin, useIsHydrated } from "@/store/authStore";
 import ForbiddenView from "@/components/ForbiddenView";
+
+function toLocalDateStr(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 export default function FinanceContainer() {
   const queryClient = useQueryClient();
   const isAdmin = useIsAdmin();
   const isHydrated = useIsHydrated();
+  const userName = useAuthStore((s) => s.user?.username || "Admin");
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [pdfOptions, setPdfOptions] = useState<PdfExportOptions>(DEFAULT_PDF_EXPORT_OPTIONS);
 
   const {
     activeTab,
     setActiveTab,
+    reportMode,
+    setReportMode,
+    startDate,
+    endDate,
+    setDateRange,
     isModalOpen,
     setIsModalOpen,
     selectedExpense,
@@ -34,25 +59,32 @@ export default function FinanceContainer() {
     enabled: isHydrated && isAdmin,
   });
 
-  if (isHydrated && !isAdmin) {
-    return <ForbiddenView />;
-  }
+  const {
+    data: reportData,
+    isLoading: isReportLoading,
+    refetch: refetchReport,
+  } = useQuery({
+    queryKey: ["financeReport", reportMode, startDate, endDate],
+    queryFn: () => fetchFinanceReport(reportMode, startDate, endDate),
+    enabled: isHydrated && isAdmin && Boolean(startDate) && Boolean(endDate),
+  });
 
   const deleteMutation = useMutation({
     mutationFn: deleteExpenseService,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financeOverview"] });
+      queryClient.invalidateQueries({ queryKey: ["financeReport"] });
     },
     onError: (err: any) => {
       alert("Gagal menghapus pengeluaran: " + (err.message || "Error"));
     },
   });
 
-  const transactions = data?.transactions || [];
+  if (isHydrated && !isAdmin) {
+    return <ForbiddenView />;
+  }
+
   const expenses = data?.expenses || [];
-  const totalIncome = data?.totalIncome || 0;
-  const totalExpense = data?.totalExpense || 0;
-  const netProfit = data?.netProfit || 0;
   const todayExpense = data?.todayExpense || 0;
   const monthExpense = data?.monthExpense || 0;
 
@@ -77,7 +109,9 @@ export default function FinanceContainer() {
 
   const fetchData = () => {
     queryClient.invalidateQueries({ queryKey: ["financeOverview"] });
+    queryClient.invalidateQueries({ queryKey: ["financeReport"] });
     refetch();
+    refetchReport();
   };
 
   const handleOpenAdd = () => {
@@ -96,18 +130,105 @@ export default function FinanceContainer() {
     }
   };
 
+  const applyPreset = (preset: "this_month" | "last_month" | "last_30" | "all_history") => {
+    const now = new Date();
+    if (preset === "this_month") {
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      setReportMode("daily");
+      setDateRange(toLocalDateStr(first), toLocalDateStr(last));
+    } else if (preset === "last_month") {
+      const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const last = new Date(now.getFullYear(), now.getMonth(), 0);
+      setReportMode("daily");
+      setDateRange(toLocalDateStr(first), toLocalDateStr(last));
+    } else if (preset === "last_30") {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 29);
+      setReportMode("daily");
+      setDateRange(toLocalDateStr(start), toLocalDateStr(now));
+    } else if (preset === "all_history") {
+      setReportMode("monthly");
+      setDateRange("2026-06-01", toLocalDateStr(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!reportData) return;
+    const header = [
+      "Periode",
+      "Jumlah Transaksi",
+      "Pemasukan (Rp)",
+      "HPP Tercatat (Rp)",
+      "Laba Kotor (Rp)",
+      "Pengeluaran (Rp)",
+      "Laba Bersih (Rp)",
+    ];
+    const lines = [header.join(",")];
+    for (const r of reportData.rows) {
+      lines.push([r.period_key, r.tx_count, r.income, r.hpp, r.gross_profit, r.expense, r.net_profit].join(","));
+    }
+    lines.push([
+      "TOTAL",
+      reportData.summary.tx_count,
+      reportData.summary.total_income,
+      reportData.summary.total_hpp,
+      reportData.summary.gross_profit,
+      reportData.summary.total_expense,
+      reportData.summary.net_profit,
+    ].join(","));
+
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `laporan-keuangan-${reportMode}-${startDate}_${endDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleOpenPdfModal = () => {
+    if (!startDate || !endDate) return;
+    setIsPdfModalOpen(true);
+  };
+
+  const handleExportPdf = async () => {
+    if (!startDate || !endDate || isExportingPdf) return;
+    try {
+      setIsExportingPdf(true);
+      const pdfReport = await fetchFinancePdfReport(startDate, endDate, 50);
+      setIsPdfModalOpen(false);
+      exportFinanceBookkeepingPdf(pdfReport, userName, pdfOptions);
+    } catch (err: any) {
+      alert("Gagal menyiapkan PDF laporan: " + (err.message || "Error"));
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <FinanceView
       activeTab={activeTab}
       setActiveTab={setActiveTab}
-      transactions={transactions}
+      reportMode={reportMode}
+      setReportMode={setReportMode}
+      startDate={startDate}
+      endDate={endDate}
+      setDateRange={setDateRange}
+      applyPreset={applyPreset}
+      handleExportCsv={handleExportCsv}
+      handleOpenPdfModal={handleOpenPdfModal}
+      handleExportPdf={handleExportPdf}
+      isExportingPdf={isExportingPdf}
+      isPdfModalOpen={isPdfModalOpen}
+      setIsPdfModalOpen={setIsPdfModalOpen}
+      pdfOptions={pdfOptions}
+      setPdfOptions={setPdfOptions}
+      reportData={reportData}
+      isReportLoading={isReportLoading}
       expenses={expenses}
-      filteredExpenses={filteredExpenses}
       paginatedExpenses={paginatedExpenses}
       isLoading={isLoading}
-      totalIncome={totalIncome}
-      totalExpense={totalExpense}
-      netProfit={netProfit}
       todayExpense={todayExpense}
       monthExpense={monthExpense}
       isModalOpen={isModalOpen}
@@ -122,7 +243,6 @@ export default function FinanceContainer() {
       setCurrentPage={setCurrentPage}
       totalPages={totalPages}
       totalItems={filteredExpenses.length}
-      itemsPerPage={itemsPerPage}
       fetchData={fetchData}
       handleOpenAdd={handleOpenAdd}
       handleOpenEdit={handleOpenEdit}

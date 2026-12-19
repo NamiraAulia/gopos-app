@@ -2,5 +2,9 @@ jadx
 apk
 ritgrow-source
 .agents/
+AGENTS.md
+docs/blueprint/
 GEMINI.md
 prod
+backup_fase0/
+backend/scripts/phase0_audit/
