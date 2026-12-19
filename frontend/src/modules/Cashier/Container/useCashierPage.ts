@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cashierDAO } from "../DAO/cashier.dao";
 import type { ShiftDataDTO as ShiftData } from "../DTO/cashier.dto";
 import type { Product } from "@/interface/api";
@@ -29,14 +30,12 @@ export function useCashierPage() {
     loadHeldCarts,
   } = useCartStore();
 
-  const [activeShift, setActiveShift] = useState<ShiftData | null>(null);
-  const [isShiftChecking, setIsShiftChecking] = useState(true);
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [committedSearch, setCommittedSearch] = useState("");
+  const [extraProducts, setExtraProducts] = useState<Product[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const [members, setMembers] = useState<any[]>([]);
+  const [hasMoreExtra, setHasMoreExtra] = useState<boolean | null>(null);
 
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
@@ -51,47 +50,89 @@ export function useCashierPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const debounceTimer = useRef<any>(null);
   const pageRef = useRef(1);
+  const isFilteredRef = useRef(false);
 
   const [staleShiftInfo, setStaleShiftInfo] = useState<{ isStale: boolean; shift: ShiftData | null; hoursOpen: number } | null>(null);
   const [showStaleShiftModal, setShowStaleShiftModal] = useState(false);
 
-  const checkShift = useCallback(async () => {
-    setIsShiftChecking(true);
-    try {
+  const shiftQuery = useQuery({
+    queryKey: ["cashier-active-shift", currentUser?.id ?? null],
+    enabled: isHydrated && !!currentUser,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
       const res = await cashierDAO.getActiveShift();
       if (res.success && res.data) {
-        setActiveShift(res.data);
         const staleRes = await cashierDAO.checkStaleShift();
-        if (staleRes && staleRes.isStale) {
-          setStaleShiftInfo(staleRes);
-          setShowStaleShiftModal(true);
-        }
-      } else {
-        setActiveShift(null);
-        setStaleShiftInfo(null);
+        return {
+          shift: res.data,
+          staleInfo: staleRes?.isStale ? staleRes : null,
+        };
       }
-    } catch (err) {
-      setActiveShift(null);
-    } finally {
-      setIsShiftChecking(false);
-    }
-  }, []);
+      return { shift: null as ShiftData | null, staleInfo: null };
+    },
+  });
 
-  const fetchProducts = useCallback(async (q?: string) => {
-    setLoading(true);
-    pageRef.current = 1;
-    try {
-      const res = await cashierDAO.getProducts(q, 1, PRODUCTS_PER_PAGE);
-      if (res.success && res.data) {
-        setProducts(res.data.products || []);
-        setHasMore(res.data.hasMore !== false);
-      }
-    } catch (err) {
-      console.error("Gagal memuat produk kasir:", err);
-    } finally {
-      setLoading(false);
+  const activeShift = shiftQuery.data?.shift ?? null;
+
+  useEffect(() => {
+    const stale = shiftQuery.data?.staleInfo ?? null;
+    setStaleShiftInfo(stale);
+    if (stale?.isStale) {
+      setShowStaleShiftModal(true);
     }
-  }, []);
+  }, [shiftQuery.data?.staleInfo]);
+
+  const checkShift = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["cashier-active-shift"] });
+  }, [queryClient]);
+
+  const productsQuery = useQuery({
+    queryKey: ["cashier-products", committedSearch],
+    staleTime: 2 * 60 * 1000,
+    queryFn: async () => {
+      const res = await cashierDAO.getProducts(
+        committedSearch || undefined,
+        1,
+        PRODUCTS_PER_PAGE
+      );
+      if (res.success && res.data) {
+        return {
+          products: (res.data.products || []) as Product[],
+          hasMore: res.data.hasMore !== false,
+        };
+      }
+      return { products: [] as Product[], hasMore: false };
+    },
+  });
+
+  const page1Products = productsQuery.data?.products ?? [];
+  const loading = productsQuery.isLoading || productsQuery.isFetching;
+  const hasMore = hasMoreExtra ?? (productsQuery.data?.hasMore ?? true);
+
+  const products = useMemo(() => {
+    if (extraProducts.length === 0) return page1Products;
+    const existingIds = new Set(page1Products.map((p) => p.id));
+    const dedupedExtra = extraProducts.filter((p) => !existingIds.has(p.id));
+    return [...page1Products, ...dedupedExtra];
+  }, [page1Products, extraProducts]);
+
+  const fetchProducts = useCallback(
+    async (q?: string) => {
+      const normalized = (q ?? "").trim();
+      isFilteredRef.current = Boolean(normalized);
+      pageRef.current = 1;
+      setExtraProducts([]);
+      setHasMoreExtra(null);
+      if (normalized !== committedSearch) {
+        setCommittedSearch(normalized);
+      } else {
+        await queryClient.invalidateQueries({
+          queryKey: ["cashier-products", normalized],
+        });
+      }
+    },
+    [committedSearch, queryClient]
+  );
 
   const loadMoreProducts = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -99,18 +140,21 @@ export function useCashierPage() {
     const nextPage = pageRef.current + 1;
     try {
       const res = await cashierDAO.getProducts(
-        searchQuery || undefined,
+        committedSearch || undefined,
         nextPage,
         PRODUCTS_PER_PAGE
       );
       if (res.success && res.data) {
-        const newProducts = res.data.products || [];
-        setProducts((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const filteredNew = newProducts.filter((p: any) => !existingIds.has(p.id));
+        const newProducts = (res.data.products || []) as Product[];
+        setExtraProducts((prev) => {
+          const existingIds = new Set([
+            ...page1Products.map((p) => p.id),
+            ...prev.map((p) => p.id),
+          ]);
+          const filteredNew = newProducts.filter((p) => !existingIds.has(p.id));
           return [...prev, ...filteredNew];
         });
-        setHasMore(newProducts.length >= PRODUCTS_PER_PAGE && res.data.hasMore !== false);
+        setHasMoreExtra(newProducts.length >= PRODUCTS_PER_PAGE && res.data.hasMore !== false);
         pageRef.current = nextPage;
       }
     } catch (err) {
@@ -118,24 +162,18 @@ export function useCashierPage() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, searchQuery]);
+  }, [loadingMore, hasMore, committedSearch, page1Products]);
 
-  const fetchMembers = useCallback(async () => {
-    try {
+  const membersQuery = useQuery({
+    queryKey: ["cashier-members"],
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
       const res = await cashierDAO.getMembers();
-      if (res.success && res.data) {
-        setMembers(res.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat member kasir:", err);
-    }
-  }, []);
+      return res.success && res.data ? res.data : [];
+    },
+  });
 
-  useEffect(() => {
-    checkShift();
-    fetchProducts();
-    fetchMembers();
-  }, [checkShift, fetchProducts, fetchMembers]);
+  const members = membersQuery.data ?? [];
 
   const activeCart = cart || [];
 
@@ -205,23 +243,21 @@ export function useCashierPage() {
       .then((res) => {
         if (res.success && res.data) {
           addToCart(res.data, "small");
-          if (searchInputRef.current) searchInputRef.current.value = "";
-          setSearchQuery("");
-          fetchProducts("");
         } else {
           setScanAlert(`Produk dengan barcode "${cleanBarcode}" tidak ditemukan!`);
           setTimeout(() => setScanAlert(null), 3500);
-          if (searchInputRef.current) searchInputRef.current.value = "";
-          setSearchQuery("");
-          fetchProducts("");
         }
       })
       .catch(() => {
         setScanAlert(`Produk dengan barcode "${cleanBarcode}" tidak ditemukan!`);
         setTimeout(() => setScanAlert(null), 3500);
+      })
+      .finally(() => {
         if (searchInputRef.current) searchInputRef.current.value = "";
         setSearchQuery("");
-        fetchProducts("");
+        if (isFilteredRef.current) {
+          fetchProducts("");
+        }
       });
   }, [addToCart, fetchProducts]);
 

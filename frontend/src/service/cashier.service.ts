@@ -7,18 +7,31 @@ import type {
   ExpenseDTO,
 } from "@/modules/Cashier/DTO/cashier.dto";
 
+let cachedProfile: { email: string; id: number } | null = null;
+
 const getCurrentProfileId = async () => {
   try {
-    const { data: { user: authUser }, error: authErr } = await supabase.auth.getUser();
-    if (authErr || !authUser) throw new Error("User tidak terautentikasi.");
+    const { data: { session } } = await supabase.auth.getSession();
+    let email = session?.user?.email;
+
+    if (!email) {
+      const { data: { user: authUser }, error: authErr } = await supabase.auth.getUser();
+      if (authErr || !authUser?.email) throw new Error("User tidak terautentikasi.");
+      email = authUser.email;
+    }
+
+    if (cachedProfile && cachedProfile.email === email) {
+      return cachedProfile.id;
+    }
 
     const { data: profile, error } = await supabase
       .from("users")
       .select("id")
-      .eq("email", authUser.email)
+      .eq("email", email)
       .single();
 
     if (error || !profile) throw new Error("Profil pengguna tidak ditemukan.");
+    cachedProfile = { email, id: profile.id };
     return profile.id;
   } catch (err: any) {
     throw new Error(err?.message || "Gagal menghubungkan ke server.");

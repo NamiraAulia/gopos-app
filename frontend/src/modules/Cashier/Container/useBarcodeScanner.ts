@@ -12,7 +12,7 @@ interface UseBarcodeScannerOptions {
 export function useBarcodeScanner({
   onScan,
   minChars = 3,
-  maxIntervalMs = 65,
+  maxIntervalMs = 150,
   enabled = true,
 }: UseBarcodeScannerOptions) {
   const bufferRef = useRef<string>("");
@@ -34,6 +34,16 @@ export function useBarcodeScanner({
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
 
+      if (e.key === "Escape") {
+        bufferRef.current = "";
+        return;
+      }
+
+      const isPrintable = e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey;
+      if (!isPrintable && e.key !== "Enter") {
+        return;
+      }
+
       const currentTime = Date.now();
       const timeDiff = currentTime - lastKeyTimeRef.current;
       lastKeyTimeRef.current = currentTime;
@@ -45,6 +55,7 @@ export function useBarcodeScanner({
 
       if (e.key === "Enter") {
         const barcode = bufferRef.current.trim();
+        bufferRef.current = "";
         if (barcode.length >= minChars) {
           e.preventDefault();
           e.stopPropagation();
@@ -54,9 +65,8 @@ export function useBarcodeScanner({
           }
 
           onScanRef.current(barcode);
-          bufferRef.current = "";
         }
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      } else if (isPrintable) {
         bufferRef.current += e.key;
       }
     };
