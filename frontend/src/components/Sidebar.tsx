@@ -32,10 +32,24 @@ export default function Sidebar() {
   const isAdmin = useIsAdmin();
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth <= 1280) {
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem("gopos-sidebar-collapsed");
+    if (saved !== null) {
+      setIsCollapsed(saved === "true");
+    } else if (window.innerWidth <= 1280) {
       setIsCollapsed(true);
     }
   }, []);
+
+  const handleToggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("gopos-sidebar-collapsed", String(next));
+      }
+      return next;
+    });
+  };
 
   const activeMenuItems = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -116,7 +130,7 @@ export default function Sidebar() {
 
         <button
           type="button"
-          onClick={() => setIsCollapsed(!isCollapsed)}
+          onClick={handleToggleCollapse}
           className="absolute -right-4 top-20 flex h-8 w-8 items-center justify-center rounded-full bg-white border-2 border-slate-200 shadow-md text-slate-500 hover:text-blue-600 hover:border-blue-600 transition-all z-20 cursor-pointer"
           title={isCollapsed ? "Perlebar Menu" : "Perkecil Menu"}
         >
