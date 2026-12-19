@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   ChevronRight,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import type { MemberDTO } from "@/modules/Member/DTO/member.dto";
 import type { KasbonSummaryDAO } from "../DAO/kasbon.dao";
 import { RepaymentModal } from "@/modules/Member/Component/RepaymentModal";
@@ -55,8 +54,7 @@ export function KasbonView({
   loadData,
 }: KasbonViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header Breadcrumb */}
@@ -332,6 +330,6 @@ export function KasbonView({
           }
         }}
       />
-    </div>
+    </>
   );
 }

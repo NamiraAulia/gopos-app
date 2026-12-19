@@ -35,7 +35,6 @@ import {
   AreaChart,
   Area,
 } from "recharts";
-import Sidebar from "@/components/Sidebar";
 import type {
   DashboardSummaryDAO,
   GrossProfitReportDAO,
@@ -173,8 +172,7 @@ export function DashboardView({
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -584,6 +582,6 @@ export function DashboardView({
           </div>
         </div>
       </main>
-    </div>
+    </>
   );
 }

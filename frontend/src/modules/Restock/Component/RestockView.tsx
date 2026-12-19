@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronRight, AlertTriangle, PackageSearch } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import { RestockAlert } from "./RestockAlert";
 import { RestockCard } from "./RestockCard";
 import type { RestockItemDTO } from "../DTO/restock.dto";
@@ -24,8 +23,7 @@ export function RestockView({
   isLoading,
 }: RestockViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -102,6 +100,6 @@ export function RestockView({
           )}
         </div>
       </main>
-    </div>
+    </>
   );
 }

@@ -17,7 +17,6 @@ import {
   Square,
   AlertCircle,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import { ProductModal } from "./ProductModal";
 import { DeleteModal } from "./DeleteModal";
 import { CsvImportModal } from "./CsvImportModal";
@@ -97,8 +96,7 @@ export function ProductView({
   meta,
 }: ProductViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
       <main className="flex-1 flex flex-col overflow-hidden">
         <header className="h-16 sm:h-18 bg-white border-b flex items-center px-6 sm:px-8 shrink-0">
           <div className="flex items-center gap-3">
@@ -371,6 +369,6 @@ export function ProductView({
           onSuccess={refresh}
         />
       </main>
-    </div>
+    </>
   );
 }

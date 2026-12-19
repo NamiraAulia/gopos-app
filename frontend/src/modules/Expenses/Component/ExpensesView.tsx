@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight as ChevronRightIcon,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import { ExpenseModal } from "@/modules/Cashier/Component/ExpenseModal";
 import type { ExpenseDAO } from "../DAO/expenses.dao";
 
@@ -67,8 +66,7 @@ export function ExpensesView({
   fetchExpenses,
 }: ExpensesViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -265,6 +263,6 @@ export function ExpensesView({
         onSuccess={fetchExpenses}
         expenseData={selectedExpense as any}
       />
-    </div>
+    </>
   );
 }

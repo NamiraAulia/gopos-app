@@ -14,7 +14,6 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import type { UserDAO } from "../DAO/users.dao";
 
 interface UsersViewProps {
@@ -59,8 +58,7 @@ export function UsersView({
   handleCreateUser,
 }: UsersViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -342,6 +340,6 @@ export function UsersView({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

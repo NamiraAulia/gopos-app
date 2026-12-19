@@ -10,7 +10,6 @@ import {
   Truck,
   ChevronRight,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import { SupplierModal } from "@/modules/Suppliers/Component/SupplierModal";
 import { TodayScheduleWidget } from "@/modules/Suppliers/Component/TodayScheduleWidget";
 import { SupplierSearchBar } from "@/modules/Suppliers/Component/SupplierSearchBar";
@@ -69,8 +68,7 @@ export function SuppliersView({
   handleDeleteSupplier,
 }: SuppliersViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header Breadcrumb */}
@@ -273,6 +271,6 @@ export function SuppliersView({
         onSuccess={loadData}
         supplierToEdit={selectedSupplierForEdit as any}
       />
-    </div>
+    </>
   );
 }

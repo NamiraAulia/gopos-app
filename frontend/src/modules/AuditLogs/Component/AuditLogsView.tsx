@@ -7,7 +7,6 @@ import {
   AlertCircle,
   Clock,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import type { AuditLogDAO } from "../DAO/auditLogs.dao";
 
 interface AuditLogsViewProps {
@@ -48,8 +47,7 @@ export function AuditLogsView({
   parseLogValue,
 }: AuditLogsViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -259,6 +257,6 @@ export function AuditLogsView({
           </div>
         </div>
       </main>
-    </div>
+    </>
   );
 }

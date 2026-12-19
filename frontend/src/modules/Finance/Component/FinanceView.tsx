@@ -32,7 +32,6 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import Sidebar from "@/components/Sidebar";
 import type { ExpenseDTO as Expense } from "@/modules/Cashier/DTO/cashier.dto";
 import type {
   FinanceReportDAO,
@@ -207,8 +206,7 @@ export function FinanceView({
   }));
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -1078,6 +1076,6 @@ export function FinanceView({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronRight, Search, Receipt } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import type { TransactionDTO as Transaction } from "../DTO/transactions.dto";
 
 interface TransactionViewProps {
@@ -18,8 +17,7 @@ export function TransactionView({
   setSearch,
 }: TransactionViewProps) {
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
-      <Sidebar />
+    <>
       <div className="flex-1 flex flex-col overflow-hidden">
         <header className="h-16 sm:h-18 bg-white border-b-2 border-slate-200 px-6 sm:px-8 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -105,6 +103,6 @@ export function TransactionView({
           </div>
         </main>
       </div>
-    </div>
+    </>
   );
 }

@@ -16,7 +16,6 @@ import {
   Download,
   Upload,
 } from "lucide-react";
-import Sidebar from "@/components/Sidebar";
 import { MemberModal } from "@/modules/Member/Component/MemberModal";
 import { MemberImportModal } from "@/modules/Member/Component/MemberImportModal";
 import { memberDAO } from "@/modules/Member/DAO/member.dao";
@@ -62,8 +61,7 @@ export function MemberView({
   formatDate,
 }: MemberViewProps) {
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+    <>
 
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
@@ -258,6 +256,6 @@ export function MemberView({
         onClose={() => setImportModalOpen(false)}
         onSuccess={handleModalSuccess}
       />
-    </div>
+    </>
   );
 }

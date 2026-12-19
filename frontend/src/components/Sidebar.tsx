@@ -36,7 +36,7 @@ export default function Sidebar() {
     const saved = window.localStorage.getItem("gopos-sidebar-collapsed");
     if (saved !== null) {
       setIsCollapsed(saved === "true");
-    } else if (window.innerWidth <= 1280) {
+    } else if (window.innerWidth < 1024) {
       setIsCollapsed(true);
     }
   }, []);
@@ -72,7 +72,7 @@ export default function Sidebar() {
   return (
     <>
       <aside
-        className={`relative flex flex-col bg-white border-r border-slate-200 transition-all duration-300 shadow-sm ${isCollapsed ? "w-20" : "w-72"
+        className={`relative shrink-0 flex flex-col bg-white border-r border-slate-200 transition-all duration-300 shadow-sm ${isCollapsed ? "w-20" : "w-72"
           }`}
       >
         <div className="h-18 flex items-center px-6 border-b border-slate-100 overflow-hidden">
